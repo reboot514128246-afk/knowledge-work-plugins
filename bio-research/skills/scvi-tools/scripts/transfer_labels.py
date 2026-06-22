@@ -12,6 +12,7 @@ Usage:
 import argparse
 import os
 import sys
+from security_utils import sanitize_path, validate_numeric
 
 
 def transfer_labels(
@@ -166,56 +167,80 @@ Examples:
         print("Error: scvi-tools and scanpy required")
         sys.exit(1)
 
-    # Create output directory
-    os.makedirs(args.output_dir, exist_ok=True)
+    try:
+        # Sanitize paths
+        model_dir = sanitize_path(args.model_dir)
+        query_path = sanitize_path(args.query)
+        output_dir = sanitize_path(args.output_dir)
+        ref_adata_path = sanitize_path(args.reference_adata) if args.reference_adata else None
 
-    # Load query data
-    print(f"Loading query data: {args.query}")
-    adata_query = sc.read_h5ad(args.query)
-    print(f"Query: {adata_query.shape}")
+        # Validate numeric inputs
+        validate_numeric(args.max_epochs, "max_epochs")
+        validate_numeric(args.confidence, "confidence", must_be_positive=False, min_val=0, max_val=1)
 
-    # Load reference model
-    print(f"Loading reference model: {args.model_dir}")
-    if args.reference_adata:
-        ref_adata = sc.read_h5ad(args.reference_adata)
-        reference_model = scvi.model.SCANVI.load(args.model_dir, adata=ref_adata)
-    else:
-        # Try loading without adata (works if model was saved with adata)
-        try:
-            reference_model = scvi.model.SCANVI.load(args.model_dir)
-        except ValueError as e:
-            if "no saved anndata" in str(e).lower():
-                print("Error: Model was saved without adata. Please provide --reference-adata")
+        # Create output directory
+        os.makedirs(output_dir, exist_ok=True)
+
+        # Load query data
+        print(f"Loading query data: {query_path}")
+        if not os.path.exists(query_path):
+            print(f"Error: Query file not found: {query_path}")
+            sys.exit(1)
+        adata_query = sc.read_h5ad(query_path)
+        print(f"Query: {adata_query.shape}")
+
+        # Load reference model
+        print(f"Loading reference model: {model_dir}")
+        if not os.path.exists(model_dir):
+            print(f"Error: Model directory not found: {model_dir}")
+            sys.exit(1)
+
+        if ref_adata_path:
+            if not os.path.exists(ref_adata_path):
+                print(f"Error: Reference adata not found: {ref_adata_path}")
                 sys.exit(1)
-            raise
-    print(f"Reference: {reference_model.adata.shape}")
+            ref_adata = sc.read_h5ad(ref_adata_path)
+            reference_model = scvi.model.SCANVI.load(model_dir, adata=ref_adata)
+        else:
+            # Try loading without adata (works if model was saved with adata)
+            try:
+                reference_model = scvi.model.SCANVI.load(model_dir)
+            except ValueError as e:
+                if "no saved anndata" in str(e).lower():
+                    print("Error: Model was saved without adata. Please provide --reference-adata")
+                    sys.exit(1)
+                raise
+        print(f"Reference: {reference_model.adata.shape}")
 
-    # Transfer labels
-    adata_annotated, query_model = transfer_labels(
-        reference_model,
-        adata_query,
-        max_epochs=args.max_epochs,
-        confidence_threshold=args.confidence
-    )
+        # Transfer labels
+        adata_annotated, query_model = transfer_labels(
+            reference_model,
+            adata_query,
+            max_epochs=args.max_epochs,
+            confidence_threshold=args.confidence
+        )
 
-    # Save results
-    adata_path = os.path.join(args.output_dir, "query_annotated.h5ad")
-    adata_annotated.write_h5ad(adata_path)
-    print(f"\nAnnotated data saved to {adata_path}")
+        # Save results
+        adata_path = os.path.join(output_dir, "query_annotated.h5ad")
+        adata_annotated.write_h5ad(adata_path)
+        print(f"\nAnnotated data saved to {adata_path}")
 
-    # Save query model
-    model_path = os.path.join(args.output_dir, "query_model")
-    query_model.save(model_path)
-    print(f"Query model saved to {model_path}")
+        # Save query model
+        model_path = os.path.join(output_dir, "query_model")
+        query_model.save(model_path)
+        print(f"Query model saved to {model_path}")
 
-    # Save predictions CSV
-    pred_df = adata_annotated.obs[["predicted_cell_type", "prediction_confidence", "confident_prediction"]]
-    pred_path = os.path.join(args.output_dir, "predictions.csv")
-    pred_df.to_csv(pred_path)
-    print(f"Predictions saved to {pred_path}")
+        # Save predictions CSV
+        pred_df = adata_annotated.obs[["predicted_cell_type", "prediction_confidence", "confident_prediction"]]
+        pred_path = os.path.join(output_dir, "predictions.csv")
+        pred_df.to_csv(pred_path)
+        print(f"Predictions saved to {pred_path}")
 
-    # Plot
-    plot_predictions(adata_annotated, args.output_dir)
+        # Plot
+        plot_predictions(adata_annotated, output_dir)
+    except Exception as e:
+        print(f"Error: {e}")
+        sys.exit(1)
 
     print("\nDone!")
 

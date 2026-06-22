@@ -12,6 +12,8 @@ Usage:
 
 import argparse
 import sys
+import os
+from security_utils import sanitize_path, validate_numeric
 
 
 def prepare_data(
@@ -143,26 +145,48 @@ Examples:
         print("Error: scanpy required. Install with: pip install scanpy")
         sys.exit(1)
 
-    # Load data
-    print(f"Loading {args.input}...")
-    adata = sc.read_h5ad(args.input)
+    try:
+        # Sanitize paths
+        input_path = sanitize_path(args.input)
+        output_path = sanitize_path(args.output)
 
-    # Prepare
-    adata = prepare_data(
-        adata,
-        batch_key=args.batch_key,
-        n_top_genes=args.n_hvgs,
-        min_genes=args.min_genes,
-        max_genes=args.max_genes,
-        max_mito_pct=args.max_mito,
-        min_cells=args.min_cells,
-        skip_filter=args.no_filter
-    )
+        # Validate numeric inputs
+        validate_numeric(args.n_hvgs, "n_hvgs")
+        validate_numeric(args.min_genes, "min_genes")
+        validate_numeric(args.max_genes, "max_genes")
+        validate_numeric(args.max_mito, "max_mito", must_be_positive=False, min_val=0, max_val=100)
+        validate_numeric(args.min_cells, "min_cells", must_be_positive=False, min_val=0)
 
-    # Save
-    print(f"Saving to {args.output}...")
-    adata.write_h5ad(args.output)
-    print("Done!")
+        # Load data
+        print(f"Loading {input_path}...")
+        if not os.path.exists(input_path):
+            print(f"Error: Input file not found: {input_path}")
+            sys.exit(1)
+        adata = sc.read_h5ad(input_path)
+
+        # Prepare
+        adata = prepare_data(
+            adata,
+            batch_key=args.batch_key,
+            n_top_genes=args.n_hvgs,
+            min_genes=args.min_genes,
+            max_genes=args.max_genes,
+            max_mito_pct=args.max_mito,
+            min_cells=args.min_cells,
+            skip_filter=args.no_filter
+        )
+
+        # Save
+        print(f"Saving to {output_path}...")
+        # Ensure output directory exists
+        out_dir = os.path.dirname(output_path)
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+        adata.write_h5ad(output_path)
+        print("Done!")
+    except Exception as e:
+        print(f"Error: {e}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

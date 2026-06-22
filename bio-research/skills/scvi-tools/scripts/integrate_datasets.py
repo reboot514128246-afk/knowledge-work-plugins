@@ -12,6 +12,7 @@ Usage:
 import argparse
 import os
 import sys
+from security_utils import sanitize_path, validate_numeric
 
 
 def integrate_datasets(
@@ -193,42 +194,60 @@ Examples:
         print("Error: scvi-tools and scanpy required")
         sys.exit(1)
 
-    # Create output directory
-    os.makedirs(args.output_dir, exist_ok=True)
+    try:
+        # Sanitize output directory
+        output_dir = sanitize_path(args.output_dir)
 
-    # Parse batch names
-    batch_names = None
-    if args.batch_names:
-        batch_names = args.batch_names.split(",")
+        # Sanitize input paths
+        input_paths = [sanitize_path(p) for p in args.inputs]
 
-    # Load datasets
-    print("Loading datasets...")
-    adatas = []
-    for path in args.inputs:
-        print(f"  Loading {path}...")
-        adatas.append(sc.read_h5ad(path))
+        # Validate numeric inputs
+        validate_numeric(args.n_hvgs, "n_hvgs")
+        validate_numeric(args.n_latent, "n_latent")
+        validate_numeric(args.max_epochs, "max_epochs")
 
-    # Integrate
-    adata, model = integrate_datasets(
-        adatas,
-        batch_names=batch_names,
-        labels_key=args.labels_key,
-        n_top_genes=args.n_hvgs,
-        n_latent=args.n_latent,
-        max_epochs=args.max_epochs
-    )
+        # Create output directory
+        os.makedirs(output_dir, exist_ok=True)
 
-    # Save results
-    adata_path = os.path.join(args.output_dir, "integrated.h5ad")
-    adata.write_h5ad(adata_path)
-    print(f"\nIntegrated data saved to {adata_path}")
+        # Parse batch names
+        batch_names = None
+        if args.batch_names:
+            batch_names = args.batch_names.split(",")
 
-    model_path = os.path.join(args.output_dir, "model")
-    model.save(model_path)
-    print(f"Model saved to {model_path}")
+        # Load datasets
+        print("Loading datasets...")
+        adatas = []
+        for path in input_paths:
+            print(f"  Loading {path}...")
+            if not os.path.exists(path):
+                print(f"Error: Input file not found: {path}")
+                sys.exit(1)
+            adatas.append(sc.read_h5ad(path))
 
-    # Plot
-    plot_integration(adata, args.output_dir, args.labels_key)
+        # Integrate
+        adata, model = integrate_datasets(
+            adatas,
+            batch_names=batch_names,
+            labels_key=args.labels_key,
+            n_top_genes=args.n_hvgs,
+            n_latent=args.n_latent,
+            max_epochs=args.max_epochs
+        )
+
+        # Save results
+        adata_path = os.path.join(output_dir, "integrated.h5ad")
+        adata.write_h5ad(adata_path)
+        print(f"\nIntegrated data saved to {adata_path}")
+
+        model_path = os.path.join(output_dir, "model")
+        model.save(model_path)
+        print(f"Model saved to {model_path}")
+
+        # Plot
+        plot_integration(adata, output_dir, args.labels_key)
+    except Exception as e:
+        print(f"Error: {e}")
+        sys.exit(1)
 
     print("\nDone!")
 

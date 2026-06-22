@@ -13,6 +13,7 @@ Usage:
 import argparse
 import os
 import sys
+from security_utils import sanitize_path, validate_numeric
 
 
 def run_de_analysis(
@@ -181,37 +182,61 @@ Examples:
         print("Error: scvi-tools and scanpy required")
         sys.exit(1)
 
-    # Load data
-    print(f"Loading {args.input}...")
-    adata = sc.read_h5ad(args.input)
+    try:
+        # Sanitize paths
+        model_dir = sanitize_path(args.model_dir)
+        input_path = sanitize_path(args.input)
+        output_path = sanitize_path(args.output)
 
-    # Load model
-    print(f"Loading model from {args.model_dir}...")
-    if args.model_type == "scvi":
-        model = scvi.model.SCVI.load(args.model_dir, adata=adata)
-    elif args.model_type == "scanvi":
-        model = scvi.model.SCANVI.load(args.model_dir, adata=adata)
-    elif args.model_type == "totalvi":
-        model = scvi.model.TOTALVI.load(args.model_dir, adata=adata)
+        # Validate numeric inputs
+        if args.n_genes is not None:
+            validate_numeric(args.n_genes, "n_genes")
 
-    # Run DE
-    de_results = run_de_analysis(
-        model,
-        adata,
-        groupby=args.groupby,
-        group1=args.group1,
-        group2=args.group2,
-        n_genes=args.n_genes
-    )
+        # Load data
+        print(f"Loading {input_path}...")
+        if not os.path.exists(input_path):
+            print(f"Error: Input file not found: {input_path}")
+            sys.exit(1)
+        adata = sc.read_h5ad(input_path)
 
-    # Save results
-    de_results.to_csv(args.output)
-    print(f"DE results saved to {args.output}")
+        # Load model
+        print(f"Loading model from {model_dir}...")
+        if not os.path.exists(model_dir):
+            print(f"Error: Model directory not found: {model_dir}")
+            sys.exit(1)
 
-    # Plot
-    if args.plot:
-        plot_path = args.output.replace(".csv", "_volcano.png")
-        plot_volcano(de_results, plot_path, args.group1)
+        if args.model_type == "scvi":
+            model = scvi.model.SCVI.load(model_dir, adata=adata)
+        elif args.model_type == "scanvi":
+            model = scvi.model.SCANVI.load(model_dir, adata=adata)
+        elif args.model_type == "totalvi":
+            model = scvi.model.TOTALVI.load(model_dir, adata=adata)
+
+        # Run DE
+        de_results = run_de_analysis(
+            model,
+            adata,
+            groupby=args.groupby,
+            group1=args.group1,
+            group2=args.group2,
+            n_genes=args.n_genes
+        )
+
+        # Save results
+        # Ensure output directory exists
+        out_dir = os.path.dirname(output_path)
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+        de_results.to_csv(output_path)
+        print(f"DE results saved to {output_path}")
+
+        # Plot
+        if args.plot:
+            plot_path = output_path.replace(".csv", "_volcano.png")
+            plot_volcano(de_results, plot_path, args.group1)
+    except Exception as e:
+        print(f"Error: {e}")
+        sys.exit(1)
 
     print("\nDone!")
 

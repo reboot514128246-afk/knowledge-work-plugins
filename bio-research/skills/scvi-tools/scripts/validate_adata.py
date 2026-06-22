@@ -13,6 +13,8 @@ Usage:
 
 import argparse
 import sys
+import os
+from security_utils import sanitize_path
 from dataclasses import dataclass, field
 from typing import Optional, List, Dict, Any
 import warnings
@@ -365,21 +367,32 @@ def main():
         print("Error: scanpy is required. Install with: pip install scanpy")
         sys.exit(1)
 
-    # Load data
-    print(f"Loading {args.file}...")
     try:
-        adata = sc.read_h5ad(args.file)
-    except Exception as e:
-        print(f"Error loading file: {e}")
-        sys.exit(1)
+        # Sanitize path
+        file_path = sanitize_path(args.file)
 
-    # Validate
-    result = validate_for_scvi(
-        adata,
-        layer=args.layer,
-        batch_key=args.batch_key,
-        labels_key=args.labels_key
-    )
+        # Load data
+        print(f"Loading {file_path}...")
+        if not os.path.exists(file_path):
+            print(f"Error: Input file not found: {file_path}")
+            sys.exit(1)
+
+        try:
+            adata = sc.read_h5ad(file_path)
+        except Exception as e:
+            print(f"Error loading file: {e}")
+            sys.exit(1)
+
+        # Validate
+        result = validate_for_scvi(
+            adata,
+            layer=args.layer,
+            batch_key=args.batch_key,
+            labels_key=args.labels_key
+        )
+    except Exception as e:
+        print(f"Error: {e}")
+        sys.exit(1)
 
     # Print report
     print(result.summary())
