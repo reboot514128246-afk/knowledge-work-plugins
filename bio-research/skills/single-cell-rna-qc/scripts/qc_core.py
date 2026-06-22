@@ -36,17 +36,23 @@ def calculate_qc_metrics(adata, mt_pattern='mt-,MT-', ribo_pattern='Rpl,Rps,RPL,
     AnnData or None
         If inplace=False, returns modified AnnData. Otherwise modifies in place.
     """
+    if adata.n_obs == 0 or adata.n_vars == 0:
+        if inplace:
+            return
+        else:
+            return adata.copy()
+
     if not inplace:
         adata = adata.copy()
 
     # Identify gene categories
-    mt_prefixes = tuple(mt_pattern.split(','))
-    adata.var['mt'] = adata.var_names.str.startswith(mt_prefixes)
+    mt_prefixes = tuple(mt_pattern.split(',')) if mt_pattern else ()
+    adata.var['mt'] = adata.var_names.str.startswith(mt_prefixes) if mt_prefixes else False
 
-    ribo_prefixes = tuple(ribo_pattern.split(','))
-    adata.var['ribo'] = adata.var_names.str.startswith(ribo_prefixes)
+    ribo_prefixes = tuple(ribo_pattern.split(',')) if ribo_pattern else ()
+    adata.var['ribo'] = adata.var_names.str.startswith(ribo_prefixes) if ribo_prefixes else False
 
-    adata.var['hb'] = adata.var_names.str.match(hb_pattern)
+    adata.var['hb'] = adata.var_names.str.match(hb_pattern) if hb_pattern else False
 
     # Calculate QC metrics
     sc.pp.calculate_qc_metrics(
@@ -81,6 +87,12 @@ def detect_outliers_mad(adata, metric, n_mads, verbose=True):
     np.ndarray
         Boolean mask where True indicates outliers
     """
+    if adata.n_obs == 0:
+        return np.array([], dtype=bool)
+
+    if metric not in adata.obs.columns:
+        raise ValueError(f"Metric '{metric}' not found in adata.obs")
+
     metric_values = adata.obs[metric]
     median = np.median(metric_values)
     mad = median_abs_deviation(metric_values)
@@ -93,10 +105,12 @@ def detect_outliers_mad(adata, metric, n_mads, verbose=True):
     outlier_mask = (metric_values < lower) | (metric_values > upper)
 
     if verbose:
+        n_total = len(metric_values)
+        pct_outliers = (outlier_mask.sum() / n_total * 100) if n_total > 0 else 0
         print(f"  {metric}:")
         print(f"    Median: {median:.2f}, MAD: {mad:.2f}")
         print(f"    Bounds: [{lower:.2f}, {upper:.2f}] ({n_mads} MADs)")
-        print(f"    Outliers: {outlier_mask.sum()} cells ({outlier_mask.sum()/len(metric_values)*100:.2f}%)")
+        print(f"    Outliers: {outlier_mask.sum()} cells ({pct_outliers:.2f}%)")
 
     return outlier_mask
 

@@ -149,9 +149,29 @@ def suggest_pipeline(library_strategy: str, library_source: str = '') -> str:
     return pipeline_map.get(strategy, 'rnaseq')
 
 
+def validate_geo_id(geo_id: str) -> bool:
+    """Validate GEO ID format."""
+    return bool(re.match(r'^GS[EM]\d+$', geo_id, re.IGNORECASE))
+
+
+def sanitize_path(path_str: str) -> Path:
+    """Sanitize output path to prevent traversal and absolute path access."""
+    path = Path(path_str)
+    # In a real production environment, we might want to restrict to a specific base directory
+    # For now, we ensure it's not trying to access sensitive system files or using absolute paths
+    if path.is_absolute():
+        raise ValueError(f"Invalid path: {path_str} must be relative")
+    if any(part == '..' for part in path.parts):
+        raise ValueError(f"Invalid path: {path_str} contains '..'")
+    return path
+
+
 def cmd_info(args):
     """Display study information."""
     geo_id = args.geo_id.upper()
+    if not validate_geo_id(geo_id):
+        print(f"❌ Invalid GEO ID format: {geo_id}")
+        return 1
 
     print(f"\nFetching information for {geo_id}...")
 
@@ -225,22 +245,27 @@ def cmd_info(args):
 
     # Save study info JSON
     if args.output_json:
-        info = {
-            'geo_id': geo_id,
-            'title': metadata.get('title'),
-            'organism': organism,
-            'n_samples': metadata.get('n_samples'),
-            'sra_study': sra_study,
-            'n_runs': len(runs),
-            'groups': {k: {**v, 'runs': None, 'gsm_ids': list(v.get('gsm_ids', []))} for k, v in groups.items()},
-            'suggested_genome': genome,
-            'suggested_pipeline': pipeline,
-            'summary': metadata.get('summary'),
-        }
-        output_path = Path(args.output_json)
-        with open(output_path, 'w') as f:
-            json.dump(info, f, indent=2)
-        print(f"\n📄 Study info saved to: {output_path}")
+        try:
+            output_path = sanitize_path(args.output_json)
+            info = {
+                'geo_id': geo_id,
+                'title': metadata.get('title'),
+                'organism': organism,
+                'n_samples': metadata.get('n_samples'),
+                'sra_study': sra_study,
+                'n_runs': len(runs),
+                'groups': {k: {**v, 'runs': None, 'gsm_ids': list(v.get('gsm_ids', []))} for k, v in groups.items()},
+                'suggested_genome': genome,
+                'suggested_pipeline': pipeline,
+                'summary': metadata.get('summary'),
+            }
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(output_path, 'w') as f:
+                json.dump(info, f, indent=2)
+            print(f"\n📄 Study info saved to: {output_path}")
+        except Exception as e:
+            print(f"❌ Error saving study info: {e}")
+            return 1
 
     return 0
 
@@ -248,6 +273,9 @@ def cmd_info(args):
 def cmd_groups(args):
     """Display sample groups in a study for interactive selection."""
     geo_id = args.geo_id.upper()
+    if not validate_geo_id(geo_id):
+        print(f"❌ Invalid GEO ID format: {geo_id}")
+        return 1
 
     print(f"\nFetching sample groups for {geo_id}...")
 
@@ -273,24 +301,29 @@ def cmd_groups(args):
 
     # Save to JSON if requested
     if args.output:
-        output_path = Path(args.output)
-        output_data = {
-            'geo_id': geo_id,
-            'groups': {}
-        }
-        for key, info in groups.items():
-            output_data['groups'][key] = {
-                'count': info['count'],
-                'gsm_range': info['gsm_range'],
-                'gsm_ids': info.get('gsm_ids', []),
-                'size_estimate': info['size_estimate'],
-                'strategy': info['strategy'],
-                'layout': info['layout'],
-                'srr_ids': [r['srr'] for r in info['runs']],
+        try:
+            output_path = sanitize_path(args.output)
+            output_data = {
+                'geo_id': geo_id,
+                'groups': {}
             }
-        with open(output_path, 'w') as f:
-            json.dump(output_data, f, indent=2)
-        print(f"\n📄 Groups saved to: {output_path}")
+            for key, info in groups.items():
+                output_data['groups'][key] = {
+                    'count': info['count'],
+                    'gsm_range': info['gsm_range'],
+                    'gsm_ids': info.get('gsm_ids', []),
+                    'size_estimate': info['size_estimate'],
+                    'strategy': info['strategy'],
+                    'layout': info['layout'],
+                    'srr_ids': [r['srr'] for r in info['runs']],
+                }
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(output_path, 'w') as f:
+                json.dump(output_data, f, indent=2)
+            print(f"\n📄 Groups saved to: {output_path}")
+        except Exception as e:
+            print(f"❌ Error saving groups: {e}")
+            return 1
 
     return 0
 
@@ -298,6 +331,9 @@ def cmd_groups(args):
 def cmd_list(args):
     """List all samples and runs in a study."""
     geo_id = args.geo_id.upper()
+    if not validate_geo_id(geo_id):
+        print(f"❌ Invalid GEO ID format: {geo_id}")
+        return 1
 
     print(f"\nFetching run list for {geo_id}...")
 
@@ -333,13 +369,18 @@ def cmd_list(args):
 
     # Output as TSV if requested
     if args.output:
-        output_path = Path(args.output)
-        with open(output_path, 'w') as f:
-            f.write("run_accession\tgsm\tlayout\tlibrary_strategy\tbases\n")
-            for run in runs:
-                f.write(f"{run['srr']}\t{run.get('gsm', '')}\t{run.get('layout', '')}\t"
-                        f"{run.get('library_strategy', '')}\t{run.get('bases', 0)}\n")
-        print(f"\n📄 Run list saved to: {output_path}")
+        try:
+            output_path = sanitize_path(args.output)
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(output_path, 'w') as f:
+                f.write("run_accession\tgsm\tlayout\tlibrary_strategy\tbases\n")
+                for run in runs:
+                    f.write(f"{run['srr']}\t{run.get('gsm', '')}\t{run.get('layout', '')}\t"
+                            f"{run.get('library_strategy', '')}\t{run.get('bases', 0)}\n")
+            print(f"\n📄 Run list saved to: {output_path}")
+        except Exception as e:
+            print(f"❌ Error saving run list: {e}")
+            return 1
 
     return 0
 
@@ -396,7 +437,16 @@ def interactive_select_group(groups: Dict[str, Dict]) -> Optional[str]:
 def cmd_download(args):
     """Download FASTQ files from ENA."""
     geo_id = args.geo_id.upper()
-    output_dir = Path(args.output)
+    if not validate_geo_id(geo_id):
+        print(f"❌ Invalid GEO ID format: {geo_id}")
+        return 1
+
+    try:
+        output_dir = sanitize_path(args.output)
+    except Exception as e:
+        print(f"❌ Invalid output directory: {e}")
+        return 1
+
     output_dir.mkdir(parents=True, exist_ok=True)
 
     print(f"\nPreparing download for {geo_id}...")
@@ -557,8 +607,16 @@ def cmd_download(args):
 def cmd_samplesheet(args):
     """Generate samplesheet for nf-core pipeline."""
     geo_id = args.geo_id.upper()
-    fastq_dir = Path(args.fastq_dir)
-    output_path = Path(args.output)
+    if not validate_geo_id(geo_id):
+        print(f"❌ Invalid GEO ID format: {geo_id}")
+        return 1
+
+    try:
+        fastq_dir = Path(args.fastq_dir)
+        output_path = sanitize_path(args.output)
+    except Exception as e:
+        print(f"❌ Invalid paths: {e}")
+        return 1
 
     print(f"\nGenerating samplesheet for {geo_id}...")
 
