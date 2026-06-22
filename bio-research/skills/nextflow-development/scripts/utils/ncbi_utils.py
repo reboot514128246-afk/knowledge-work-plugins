@@ -10,6 +10,7 @@ import logging
 import re
 import shutil
 import time
+import threading
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 from urllib.request import Request, urlopen
@@ -25,16 +26,18 @@ logger = logging.getLogger(__name__)
 # NCBI rate limiting - track last request time
 _last_ncbi_request_time = 0.0
 _NCBI_MIN_DELAY = 0.34  # 3 requests per second max without API key
+_ncbi_rate_limit_lock = threading.Lock()
 
 
 def _rate_limit_ncbi():
     """Enforce NCBI rate limit of 3 requests/second."""
     global _last_ncbi_request_time
-    current_time = time.time()
-    elapsed = current_time - _last_ncbi_request_time
-    if elapsed < _NCBI_MIN_DELAY:
-        time.sleep(_NCBI_MIN_DELAY - elapsed)
-    _last_ncbi_request_time = time.time()
+    with _ncbi_rate_limit_lock:
+        current_time = time.time()
+        elapsed = current_time - _last_ncbi_request_time
+        if elapsed < _NCBI_MIN_DELAY:
+            time.sleep(_NCBI_MIN_DELAY - elapsed)
+        _last_ncbi_request_time = time.time()
 
 
 # Try to import requests for better HTTP handling

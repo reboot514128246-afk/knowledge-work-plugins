@@ -197,6 +197,14 @@ def check_java() -> CheckResult:
 
         # Java version is typically in stderr
         output = result.stderr or result.stdout
+        if not output and result.returncode != 0:
+             return CheckResult(
+                name="Java",
+                passed=False,
+                message="Java command failed",
+                details=f"Exit code: {result.returncode}"
+            )
+
         import re
         match = re.search(r'version "(\d+)', output)
 
@@ -266,8 +274,9 @@ def check_resources() -> CheckResult:
         # Disk space (current directory)
         disk_gb = 0
         try:
-            statvfs = os.statvfs('.')
-            disk_gb = (statvfs.f_frsize * statvfs.f_bavail) / (1024**3)
+            if hasattr(os, 'statvfs'):
+                statvfs = os.statvfs('.')
+                disk_gb = (statvfs.f_frsize * statvfs.f_bavail) / (1024**3)
         except Exception:
             pass
 
