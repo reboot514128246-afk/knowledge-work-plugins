@@ -13,6 +13,7 @@ Usage:
 import argparse
 import os
 import sys
+from security_utils import sanitize_path, validate_numeric
 
 
 def train_scvi(adata, batch_key=None, n_latent=30, n_layers=2, max_epochs=200):
@@ -280,86 +281,103 @@ Examples:
         print("Error: scvi-tools and scanpy required")
         sys.exit(1)
 
-    # Create output directory
-    os.makedirs(args.output_dir, exist_ok=True)
-
-    # Load data
-    print(f"Loading {args.input}...")
-    if args.input.endswith('.h5mu') or args.model == "multivi":
-        try:
-            import mudata as md
-            adata = md.read(args.input)
-            print(f"MuData: {adata.n_obs} cells")
-            for mod_name, mod in adata.mod.items():
-                print(f"  {mod_name}: {mod.shape}")
-        except ImportError:
-            print("Error: mudata required for .h5mu files. Install with: pip install mudata")
-            sys.exit(1)
-    else:
-        adata = sc.read_h5ad(args.input)
-        print(f"Data: {adata.shape}")
-
-    # Check for counts layer
-    if "counts" not in adata.layers:
-        print("Warning: 'counts' layer not found, using X")
-        adata.layers["counts"] = adata.X.copy()
-
-    # Train model
-    print(f"\nTraining {args.model.upper()}...")
-
-    if args.model == "scvi":
-        model, rep_key = train_scvi(
-            adata, args.batch_key, args.n_latent, args.n_layers, args.max_epochs
-        )
-    elif args.model == "scanvi":
-        model, rep_key = train_scanvi(
-            adata, args.batch_key, args.labels_key, args.n_latent, args.n_layers, args.max_epochs
-        )
-    elif args.model == "totalvi":
-        model, rep_key = train_totalvi(
-            adata, args.batch_key, args.protein_key, args.n_latent, args.max_epochs
-        )
-    elif args.model == "peakvi":
-        model, rep_key = train_peakvi(
-            adata, args.batch_key, args.n_latent, args.max_epochs
-        )
-    elif args.model == "velovi":
-        model, rep_key = train_velovi(adata, args.max_epochs)
-    elif args.model == "multivi":
-        model, rep_key = train_multivi(adata, args.batch_key, args.n_latent, args.max_epochs)
-
-    print("Training complete!")
-
-    # Save model
-    model_path = os.path.join(args.output_dir, "model")
-    model.save(model_path)
-    print(f"Model saved to {model_path}")
-
-    # Save adata with latent representation
-    adata_path = os.path.join(args.output_dir, "adata_trained.h5ad")
-    adata.write_h5ad(adata_path)
-    print(f"AnnData saved to {adata_path}")
-
-    # Save training history plot
     try:
-        import matplotlib.pyplot as plt
+        # Sanitize paths
+        input_path = sanitize_path(args.input)
+        output_dir = sanitize_path(args.output_dir)
 
-        fig, ax = plt.subplots(figsize=(8, 4))
-        if "elbo_train" in model.history:
-            ax.plot(model.history["elbo_train"], label="Train")
-        if "elbo_validation" in model.history:
-            ax.plot(model.history["elbo_validation"], label="Validation")
-        ax.set_xlabel("Epoch")
-        ax.set_ylabel("ELBO")
-        ax.legend()
-        ax.set_title(f"{args.model.upper()} Training History")
+        # Validate numeric inputs
+        validate_numeric(args.n_latent, "n_latent")
+        validate_numeric(args.n_layers, "n_layers")
+        validate_numeric(args.max_epochs, "max_epochs")
 
-        plot_path = os.path.join(args.output_dir, "training_history.png")
-        plt.savefig(plot_path, dpi=150, bbox_inches="tight")
-        plt.close()
-        print(f"Training plot saved to {plot_path}")
+        # Create output directory
+        os.makedirs(output_dir, exist_ok=True)
+
+        # Load data
+        print(f"Loading {input_path}...")
+        if not os.path.exists(input_path):
+            print(f"Error: Input file not found: {input_path}")
+            sys.exit(1)
+
+        if input_path.endswith('.h5mu') or args.model == "multivi":
+            try:
+                import mudata as md
+                adata = md.read(input_path)
+                print(f"MuData: {adata.n_obs} cells")
+                for mod_name, mod in adata.mod.items():
+                    print(f"  {mod_name}: {mod.shape}")
+            except ImportError:
+                print("Error: mudata required for .h5mu files. Install with: pip install mudata")
+                sys.exit(1)
+        else:
+            adata = sc.read_h5ad(input_path)
+            print(f"Data: {adata.shape}")
+
+        # Check for counts layer
+        if "counts" not in adata.layers:
+            print("Warning: 'counts' layer not found, using X")
+            adata.layers["counts"] = adata.X.copy()
+
+        # Train model
+        print(f"\nTraining {args.model.upper()}...")
+
+        if args.model == "scvi":
+            model, rep_key = train_scvi(
+                adata, args.batch_key, args.n_latent, args.n_layers, args.max_epochs
+            )
+        elif args.model == "scanvi":
+            model, rep_key = train_scanvi(
+                adata, args.batch_key, args.labels_key, args.n_latent, args.n_layers, args.max_epochs
+            )
+        elif args.model == "totalvi":
+            model, rep_key = train_totalvi(
+                adata, args.batch_key, args.protein_key, args.n_latent, args.max_epochs
+            )
+        elif args.model == "peakvi":
+            model, rep_key = train_peakvi(
+                adata, args.batch_key, args.n_latent, args.max_epochs
+            )
+        elif args.model == "velovi":
+            model, rep_key = train_velovi(adata, args.max_epochs)
+        elif args.model == "multivi":
+            model, rep_key = train_multivi(adata, args.batch_key, args.n_latent, args.max_epochs)
+
+        print("Training complete!")
+
+        # Save model
+        model_path = os.path.join(output_dir, "model")
+        model.save(model_path)
+        print(f"Model saved to {model_path}")
+
+        # Save adata with latent representation
+        adata_path = os.path.join(output_dir, "adata_trained.h5ad")
+        adata.write_h5ad(adata_path)
+        print(f"AnnData saved to {adata_path}")
+
+        # Save training history plot
+        try:
+            import matplotlib.pyplot as plt
+
+            fig, ax = plt.subplots(figsize=(8, 4))
+            if "elbo_train" in model.history:
+                ax.plot(model.history["elbo_train"], label="Train")
+            if "elbo_validation" in model.history:
+                ax.plot(model.history["elbo_validation"], label="Validation")
+            ax.set_xlabel("Epoch")
+            ax.set_ylabel("ELBO")
+            ax.legend()
+            ax.set_title(f"{args.model.upper()} Training History")
+
+            plot_path = os.path.join(output_dir, "training_history.png")
+            plt.savefig(plot_path, dpi=150, bbox_inches="tight")
+            plt.close()
+            print(f"Training plot saved to {plot_path}")
+        except Exception as e:
+            print(f"Could not save training plot: {e}")
     except Exception as e:
-        print(f"Could not save training plot: {e}")
+        print(f"Error: {e}")
+        sys.exit(1)
 
     print("\nDone! Next steps:")
     print(f"  - Run clustering: python cluster_embed.py {adata_path} {args.output_dir}")

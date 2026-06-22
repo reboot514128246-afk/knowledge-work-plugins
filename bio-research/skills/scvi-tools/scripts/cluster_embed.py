@@ -13,6 +13,7 @@ Usage:
 import argparse
 import os
 import sys
+from security_utils import sanitize_path, validate_numeric
 
 
 def cluster_and_embed(
@@ -180,30 +181,46 @@ Examples:
         print("Error: scanpy required. Install with: pip install scanpy")
         sys.exit(1)
 
-    # Create output directory
-    os.makedirs(args.output_dir, exist_ok=True)
+    try:
+        # Sanitize paths
+        input_path = sanitize_path(args.input)
+        output_dir = sanitize_path(args.output_dir)
 
-    # Load data
-    print(f"Loading {args.input}...")
-    adata = sc.read_h5ad(args.input)
-    print(f"Data: {adata.shape}")
+        # Validate numeric inputs
+        validate_numeric(args.n_neighbors, "n_neighbors")
+        validate_numeric(args.resolution, "resolution")
+        validate_numeric(args.min_dist, "min_dist", must_be_positive=False, min_val=0)
 
-    # Cluster and embed
-    adata = cluster_and_embed(
-        adata,
-        use_rep=args.use_rep,
-        n_neighbors=args.n_neighbors,
-        resolution=args.resolution,
-        min_dist=args.min_dist
-    )
+        # Create output directory
+        os.makedirs(output_dir, exist_ok=True)
 
-    # Save results
-    adata_path = os.path.join(args.output_dir, "adata_clustered.h5ad")
-    adata.write_h5ad(adata_path)
-    print(f"AnnData saved to {adata_path}")
+        # Load data
+        print(f"Loading {input_path}...")
+        if not os.path.exists(input_path):
+            print(f"Error: Input file not found: {input_path}")
+            sys.exit(1)
+        adata = sc.read_h5ad(input_path)
+        print(f"Data: {adata.shape}")
 
-    # Plot
-    plot_results(adata, args.output_dir, args.batch_key, args.labels_key)
+        # Cluster and embed
+        adata = cluster_and_embed(
+            adata,
+            use_rep=args.use_rep,
+            n_neighbors=args.n_neighbors,
+            resolution=args.resolution,
+            min_dist=args.min_dist
+        )
+
+        # Save results
+        adata_path = os.path.join(output_dir, "adata_clustered.h5ad")
+        adata.write_h5ad(adata_path)
+        print(f"AnnData saved to {adata_path}")
+
+        # Plot
+        plot_results(adata, output_dir, args.batch_key, args.labels_key)
+    except Exception as e:
+        print(f"Error: {e}")
+        sys.exit(1)
 
     print("\nDone!")
 
